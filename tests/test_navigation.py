@@ -1,6 +1,8 @@
 """Проверки жизненного цикла окон и фоновых игровых операций."""
 
-import threading
+import os
+import tempfile
+from pathlib import Path
 import time
 import tkinter as tk
 import unittest
@@ -12,14 +14,20 @@ from ui.game_ui import Game2048UI
 
 
 class BlockingGame(NormalGame2048):
-    started = threading.Event()
-    released = threading.Event()
+    def __init__(self, directory):
+        super().__init__()
+        self.directory = directory
 
     def make_move(self, direction):
-        self.worker_thread = threading.get_ident()
-        self.started.set()
-        if not self.released.wait(5):
-            raise RuntimeError("Ожидание теста превышено")
+        self.worker_pid = os.getpid()
+        started = Path(self.directory) / "started"
+        released = Path(self.directory) / "released"
+        started.touch()
+        deadline = time.monotonic() + 5
+        while not released.exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Ожидание теста превышено")
+            time.sleep(0.005)
         self.score += 100
         return True
 
@@ -53,11 +61,9 @@ class NavigationTests(unittest.TestCase):
         return app
 
     def make_blocking_app(self):
-        BlockingGame.started.clear()
-        BlockingGame.released.clear()
-        app = self.make_app(BlockingGame())
-        self.addCleanup(BlockingGame.released.set)
-        return app
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return self.make_app(BlockingGame(directory.name))
 
     def test_all_modes_return_to_same_root_without_nested_loop(self):
         hub = MainHub()
@@ -92,35 +98,35 @@ class NavigationTests(unittest.TestCase):
     def test_pending_action_does_not_block_event_loop_or_accept_second_move(self):
         app = self.make_blocking_app()
         app.move("left")
-        self.wait_for(app.window, BlockingGame.started.is_set)
+        self.wait_for(app.window, lambda: (Path(app.game_logic.directory) / "started").exists())
         self.assertTrue(app.busy)
         self.assertEqual(app.game_logic.score, 0)
         self.assertTrue(all(str(button.cget("state")) == "disabled" for button in app._buttons))
-        future = app._future
+        worker = app._worker
         app.move("right")
         app.start_game()
-        self.assertIs(app._future, future)
+        self.assertIs(app._worker, worker)
         tick = []
         app.window.after(0, lambda: tick.append(True))
         self.wait_for(app.window, lambda: bool(tick))
-        BlockingGame.released.set()
+        (Path(app.game_logic.directory) / "released").touch()
         self.wait_for(app.window, lambda: not app.busy)
         self.assertEqual(app.game_logic.score, 100)
-        self.assertNotEqual(app.game_logic.worker_thread, threading.get_ident())
+        self.assertNotEqual(app.game_logic.worker_pid, os.getpid())
         self.assertEqual(str(app.score_label.cget("text")), "100")
         self.assertTrue(all(str(button.cget("state")) == "normal" for button in app._buttons))
 
     def test_close_during_action_drops_result(self):
         app = self.make_blocking_app()
         app.move("left")
-        self.wait_for(app.window, BlockingGame.started.is_set)
-        future = app._future
+        self.wait_for(app.window, lambda: (Path(app.game_logic.directory) / "started").exists())
+        worker = app._worker
         app.close()
         self.assertTrue(app._closed)
         self.assertIsNone(app._poll_id)
         self.assertFalse(app.busy)
-        BlockingGame.released.set()
-        future.result(timeout=5)
+        self.assertTrue(worker._closed)
+        self.assertIsNone(app._worker)
         self.assertEqual(app.game_logic.score, 0)
 
     def test_failed_action_preserves_live_state_and_unlocks_controls(self):

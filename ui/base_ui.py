@@ -2,14 +2,9 @@
 
 import tkinter as tk
 from tkinter import messagebox
-from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
 
 from core.board import BOARD_SIZE
-
-
-# Один общий пул ограничивает число фоновых вычислений даже при смене окон.
-_executor = ThreadPoolExecutor(max_workers=2)
+from .game_worker import GameWorker
 
 
 class Base2048UI:
@@ -43,7 +38,8 @@ class Base2048UI:
         self.window.title(title)
         self.window.resizable(False, False)
         self.window.configure(bg=self.BACKGROUND)
-        self._future = None
+        self._worker = None
+        self._busy = False
         self._poll_id = None
         self._closed = False
         self._buttons = []
@@ -53,7 +49,7 @@ class Base2048UI:
 
     @property
     def busy(self):
-        return self._future is not None
+        return self._busy
 
     def create_header(self, parent):
         frame = tk.Frame(parent, bg=self.BACKGROUND)
@@ -156,38 +152,53 @@ class Base2048UI:
             self.status_label.configure(text="Вычисление…" if self.busy else "")
 
     def run_game_action(self, method, *args, on_done=None):
-        """Запускает одну операцию над копией модели; Tkinter остаётся в главном потоке."""
+        """Передаёт операцию отдельному процессу, не блокируя цикл событий."""
         if self._closed or self.busy:
             return False
-        snapshot = deepcopy(self.game_logic)
-        self._future = _executor.submit(getattr(snapshot, method), *args)
+        try:
+            if self._worker is None:
+                self._worker = GameWorker()
+            self._worker.request(self.game_logic, method, args)
+        except Exception as exc:
+            self._stop_worker()
+            messagebox.showerror("Ошибка вычисления", str(exc), parent=self.window)
+            return False
+        self._busy = True
         self._refresh_controls()
-        self._poll_id = self.window.after(self.POLL_INTERVAL_MS, self._poll_action,
-                                          snapshot, on_done)
+        self._poll_id = self.window.after(self.POLL_INTERVAL_MS, self._poll_action, on_done)
         return True
 
-    def _poll_action(self, snapshot, on_done):
+    def _poll_action(self, on_done):
         self._poll_id = None
         if self._closed:
             return
-        future = self._future
-        if not future.done():
-            self._poll_id = self.window.after(self.POLL_INTERVAL_MS, self._poll_action,
-                                              snapshot, on_done)
-            return
-        self._future = None
         try:
-            outcome = future.result()
-        except Exception as exc:
-            # Ошибка вычисления не должна менять модель или блокировать управление.
+            response = self._worker.poll()
+        except (RuntimeError, OSError) as exc:
+            self._stop_worker()
             self._refresh_controls()
             messagebox.showerror("Ошибка вычисления", str(exc), parent=self.window)
             return
-        self.game_logic.__dict__.update(snapshot.__dict__)
+        if response is None:
+            self._poll_id = self.window.after(self.POLL_INTERVAL_MS, self._poll_action, on_done)
+            return
+        success, model, outcome = response
+        self._busy = False
+        if not success:
+            self._refresh_controls()
+            messagebox.showerror("Ошибка вычисления", model, parent=self.window)
+            return
+        self.game_logic.__dict__.update(model.__dict__)
         self.update_display()
         self._refresh_controls()
         if on_done is not None:
             on_done(outcome)
+
+    def _stop_worker(self):
+        if self._worker is not None:
+            self._worker.close()
+            self._worker = None
+        self._busy = False
 
     def _on_destroy(self, event):
         if event.widget is not self.window or self._closed:
@@ -196,10 +207,7 @@ class Base2048UI:
         if self._poll_id is not None:
             self.window.after_cancel(self._poll_id)
             self._poll_id = None
-        if self._future is not None:
-            # Отмена ожидающей задачи; начатый ограниченный поиск завершится сам.
-            self._future.cancel()
-            self._future = None
+        self._stop_worker()
 
     def close(self):
         if not self._closed:
