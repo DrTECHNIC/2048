@@ -1,27 +1,13 @@
-"""
-Файл запуска легкой версии игры 2048
-Запускает версию, где двойки появляются в удобных для игрока местах
-"""
+"""Самостоятельный запуск режима Easy игры 2048."""
 
-import sys
-import os
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# Добавляем путь к корневой директории проекта для импорта модулей
-sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+from core.easy import EasyGame2048
+from ui.game_ui import Game2048UI
 
-from core.easy import EasyGame2048  # noqa: E402
-from ui.game_ui import Game2048UI  # noqa: E402
 
 if __name__ == "__main__":
-    """
-    Точка входа для легкой версии игры 2048
-    Создает игровую логику с умным размещением двоек и запускает приложение
-    """
-    # Создание игровой логики для легкой версии
-    game_logic = EasyGame2048()
-
-    # Создание пользовательского интерфейса
-    app = Game2048UI(game_logic, "2048 - Easy")
-
-    # Запуск главного цикла приложения
-    app.run()
+    Game2048UI(EasyGame2048(), "2048 - Easy").run()

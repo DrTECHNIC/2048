@@ -1,9 +1,6 @@
-"""
-Пакет solvers - содержит тренажеры и решатели для игры 2048
-Включает медленную версию с подтверждением ходов и быструю с автоматическими ходами
-"""
+"""Игровая логика тренажёров и совместимые точки импорта интерфейса."""
 
-from .slow import PracticeSlowUI
-from .fast import PracticeFastUI
+from .training import PracticeFastGame, PracticeSlowGame
+from ui.solver_ui import PracticeFastUI, PracticeSlowUI
 
-__all__ = ["PracticeSlowUI", "PracticeFastUI"]
+__all__ = ["PracticeFastGame", "PracticeSlowGame", "PracticeFastUI", "PracticeSlowUI"]

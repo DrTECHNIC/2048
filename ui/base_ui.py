@@ -1,20 +1,20 @@
-"""
-Базовый класс пользовательского интерфейса для всех версий 2048
-Содержит общие элементы интерфейса и методы отображения
-"""
+"""Общие виджеты и выполнение игровых операций вне потока Tkinter."""
 
 import tkinter as tk
 from tkinter import messagebox
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+
+from core.board import BOARD_SIZE
+
+
+# Один общий пул ограничивает число фоновых вычислений даже при смене окон.
+_executor = ThreadPoolExecutor(max_workers=2)
 
 
 class Base2048UI:
-    """
-    Базовый класс для UI всех версий 2048
-    Реализует общие элементы: игровое поле, счет, кнопки управления
-    Использует оригинальную цветовую схему игры 2048
-    """
+    """Базовый интерфейс игры с общими виджетами и управлением вычислениями."""
 
-    # Цветовая схема (оригинальная палитра 2048)
     COLORS = {
         0: ("#CDC1B4", "#CDC1B4", "#776E65"),
         2: ("#EEE4DA", "#EEE4DA", "#776E65"),
@@ -31,170 +31,180 @@ class Base2048UI:
         4096: ("#3C3A32", "#3C3A32", "#F9F6F2"),
         8192: ("#3C3A32", "#3C3A32", "#F9F6F2"),
     }
+    BACKGROUND = "#FAF8EF"
+    FOREGROUND = "#776E65"
+    BUTTON_BACKGROUND = "#8F7A66"
+    BUTTON_FOREGROUND = "#F9F6F2"
+    POLL_INTERVAL_MS = 15
 
-    def __init__(self, title="2048"):
-        """
-        Инициализация базового UI
-        Создает главное окно с указанным заголовком
-        """
-        self.window = tk.Tk()
+    def __init__(self, title="2048", parent=None):
+        self._owns_root = parent is None
+        self.window = tk.Tk() if self._owns_root else tk.Toplevel(parent)
         self.window.title(title)
         self.window.resizable(False, False)
-        self.window.configure(bg="#FAF8EF")
+        self.window.configure(bg=self.BACKGROUND)
+        self._future = None
+        self._poll_id = None
+        self._closed = False
+        self._buttons = []
+        self.status_label = None
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        self.window.bind("<Destroy>", self._on_destroy, add="+")
+
+    @property
+    def busy(self):
+        return self._future is not None
 
     def create_header(self, parent):
-        """
-        Создание заголовка и счета
-        Возвращает фрейм с элементами заголовка
-        """
-        header_frame = tk.Frame(parent, bg="#FAF8EF")
-        header_frame.pack(pady=10)
-
-        # Заголовок
-        title_label = tk.Label(
-            header_frame,
-            text="2048",
-            font=("Arial", 24, "bold"),
-            bg="#FAF8EF",
-            fg="#776E65",
-        )
-        title_label.pack(side=tk.LEFT, padx=20)
-
-        # Счет
-        score_frame = tk.Frame(header_frame, bg="#FAF8EF")
+        frame = tk.Frame(parent, bg=self.BACKGROUND)
+        frame.pack(pady=10)
+        tk.Label(frame, text="2048", font=("Arial", 24, "bold"),
+                 bg=self.BACKGROUND, fg=self.FOREGROUND).pack(side=tk.LEFT, padx=20)
+        score_frame = tk.Frame(frame, bg=self.BACKGROUND)
         score_frame.pack(side=tk.RIGHT, padx=20)
-
-        tk.Label(
-            score_frame, text="Счет:", font=("Arial", 12), bg="#FAF8EF", fg="#776E65"
-        ).pack()
-
-        self.score_label = tk.Label(
-            score_frame,
-            text="0",
-            font=("Arial", 16, "bold"),
-            bg="#FAF8EF",
-            fg="#776E65",
-        )
+        tk.Label(score_frame, text="Счёт:", font=("Arial", 12),
+                 bg=self.BACKGROUND, fg=self.FOREGROUND).pack()
+        self.score_label = tk.Label(score_frame, text="0", font=("Arial", 16, "bold"),
+                                    bg=self.BACKGROUND, fg=self.FOREGROUND)
         self.score_label.pack()
+        return frame
 
-        return header_frame
-
-    def create_grid(self, parent, click_handler=None):
-        """
-        Создание игрового поля 4x4
-        Если передан click_handler, клетки становятся кликабельными
-        """
-        grid_frame = tk.Frame(parent, bg="#BBADA0", padx=5, pady=5)
-        grid_frame.pack(pady=10)
-
-        self.cells = []
-        for i in range(4):
+    def create_board(self, parent, click_handler=None, size=80):
+        """Создаёт поле; возвращает фрейм и матрицу виджетов плиток."""
+        frame = tk.Frame(parent, bg="#BBADA0", padx=5, pady=5)
+        frame.pack(pady=5)
+        cells = []
+        for i in range(BOARD_SIZE):
             row = []
-            for j in range(4):
-                cell = tk.Frame(grid_frame, width=80, height=80, bg="#CDC1B4")
+            for j in range(BOARD_SIZE):
+                cell = tk.Frame(frame, width=size, height=size, bg="#CDC1B4")
                 cell.grid(row=i, column=j, padx=5, pady=5)
                 cell.pack_propagate(False)
-
-                label = tk.Label(
-                    cell,
-                    text="",
-                    font=("Arial", 20, "bold"),
-                    justify="center",
-                    bg="#CDC1B4",
-                    fg="#776E65",
-                )
+                label = tk.Label(cell, text="", font=("Arial", 20, "bold"),
+                                 bg="#CDC1B4", fg=self.FOREGROUND)
                 label.pack(expand=True, fill="both")
-
-                # Привязка обработчика клика, если передан
-                if click_handler:
-                    label.bind(
-                        "<Button-1>", lambda e, row=i, col=j: click_handler(row, col)
-                    )
-                    cell.bind(
-                        "<Button-1>", lambda e, row=i, col=j: click_handler(row, col)
-                    )
-
+                if click_handler is not None:
+                    for widget in (cell, label):
+                        widget.bind("<Button-1>", lambda event, r=i, c=j: click_handler(r, c))
                 row.append(label)
-            self.cells.append(row)
+            cells.append(row)
+        return frame, cells
 
-        return grid_frame
+    def create_grid(self, parent, click_handler=None):
+        frame, self.cells = self.create_board(parent, click_handler)
+        return frame
+
+    def create_button(self, parent, text, command, **options):
+        options.setdefault("font", ("Arial", 12))
+        options.setdefault("bg", self.BUTTON_BACKGROUND)
+        options.setdefault("fg", self.BUTTON_FOREGROUND)
+        options.setdefault("relief", "raised")
+        options.setdefault("bd", 2)
+        return tk.Button(parent, text=text, command=command, **options)
 
     def create_controls(self, parent, move_handlers):
-        """
-        Создание панели управления с кнопками направлений
-        move_handlers - словарь с функциями для каждого направления
-        """
-        control_frame = tk.Frame(parent, bg="#FAF8EF")
-        control_frame.pack(pady=10)
-
-        # Кнопки управления
-        buttons_config = [
-            ("↑", 0, 1, "up"),
-            ("←", 1, 0, "left"),
-            ("↓", 1, 1, "down"),
-            ("→", 1, 2, "right"),
-        ]
-
-        for text, row, col, direction in buttons_config:
-            btn = tk.Button(
-                control_frame,
-                text=text,
-                font=("Arial", 16, "bold"),
-                width=3,
-                height=1,
-                command=move_handlers[direction],
-                bg="#8F7A66",
-                fg="#F9F6F2",
-                relief="raised",
-                bd=3,
-            )
-            btn.grid(row=row, column=col, padx=5, pady=2)
-
-        return control_frame
+        frame = tk.Frame(parent, bg=self.BACKGROUND)
+        frame.pack(pady=10)
+        directions = (("↑", 0, 1, "up"), ("←", 1, 0, "left"),
+                      ("↓", 1, 1, "down"), ("→", 1, 2, "right"))
+        for text, row, col, direction in directions:
+            button = self.create_button(frame, text, move_handlers[direction],
+                                        font=("Arial", 16, "bold"), width=3)
+            button.grid(row=row, column=col, padx=5, pady=2)
+            self._buttons.append(button)
+        return frame
 
     def create_new_game_button(self, parent, handler):
-        """
-        Создание кнопки новой игры
-        handler - функция, вызываемая при нажатии кнопки
-        """
-        btn = tk.Button(
-            parent,
-            text="Новая игра",
-            font=("Arial", 12),
-            command=handler,
-            bg="#8F7A66",
-            fg="#F9F6F2",
-            relief="raised",
-            bd=2,
-        )
-        btn.pack(pady=5)
-        return btn
+        button = self.create_button(parent, "Новая игра", handler)
+        button.pack(pady=5)
+        self._buttons.append(button)
+        return button
+
+    def create_status(self, parent):
+        self.status_label = tk.Label(parent, text="", height=1,
+                                     bg=self.BACKGROUND, fg=self.FOREGROUND)
+        self.status_label.pack(pady=3)
+        if not self._owns_root:
+            self.menu_btn = self.create_button(parent, "В меню", self.close)
+            self.menu_btn.pack(pady=5)
+
+    def render_board(self, cells, grid):
+        """Отображает матрицу, не изменяя игровое состояние."""
+        for i in range(BOARD_SIZE):
+            for j in range(BOARD_SIZE):
+                value = grid[i][j]
+                bg, frame_bg, fg = self.COLORS.get(value, ("#3C3A32", "#3C3A32", "#F9F6F2"))
+                label = cells[i][j]
+                label.configure(text=str(value) if value else "", bg=bg, fg=fg)
+                label.master.configure(bg=frame_bg)
 
     def update_grid_display(self, grid):
-        """
-        Обновление отображения сетки на основе переданного состояния
-        grid - двумерный список с состоянием игрового поля
-        """
-        for i in range(4):
-            for j in range(4):
-                value = grid[i][j]
-                bg_color, frame_color, text_color = self.COLORS.get(
-                    value, ("#3C3A32", "#3C3A32", "#F9F6F2")
-                )
-
-                self.cells[i][j].config(
-                    text=str(value) if value != 0 else "", bg=bg_color, fg=text_color
-                )
-                self.cells[i][j].master.config(bg=frame_color)
+        self.render_board(self.cells, grid)
 
     def update_score(self, score):
-        """Обновление отображения счета"""
-        self.score_label.config(text=str(score))
+        self.score_label.configure(text=str(score))
 
     def show_game_over(self, score):
-        """Показать сообщение об окончании игры"""
-        messagebox.showinfo("Игра окончена", f"Игра окончена! Ваш счет: {score}")
+        messagebox.showinfo("Игра окончена", "Игра окончена! Ваш счёт: {}".format(score),
+                            parent=self.window)
+
+    def _refresh_controls(self):
+        state = tk.DISABLED if self.busy else tk.NORMAL
+        for button in self._buttons:
+            button.configure(state=state)
+        if self.status_label is not None:
+            self.status_label.configure(text="Вычисление…" if self.busy else "")
+
+    def run_game_action(self, method, *args, on_done=None):
+        """Запускает одну операцию над копией модели; Tkinter остаётся в главном потоке."""
+        if self._closed or self.busy:
+            return False
+        snapshot = deepcopy(self.game_logic)
+        self._future = _executor.submit(getattr(snapshot, method), *args)
+        self._refresh_controls()
+        self._poll_id = self.window.after(self.POLL_INTERVAL_MS, self._poll_action,
+                                          snapshot, on_done)
+        return True
+
+    def _poll_action(self, snapshot, on_done):
+        self._poll_id = None
+        if self._closed:
+            return
+        future = self._future
+        if not future.done():
+            self._poll_id = self.window.after(self.POLL_INTERVAL_MS, self._poll_action,
+                                              snapshot, on_done)
+            return
+        self._future = None
+        try:
+            outcome = future.result()
+        except Exception as exc:
+            # Ошибка вычисления не должна менять модель или блокировать управление.
+            self._refresh_controls()
+            messagebox.showerror("Ошибка вычисления", str(exc), parent=self.window)
+            return
+        self.game_logic.__dict__.update(snapshot.__dict__)
+        self.update_display()
+        self._refresh_controls()
+        if on_done is not None:
+            on_done(outcome)
+
+    def _on_destroy(self, event):
+        if event.widget is not self.window or self._closed:
+            return
+        self._closed = True
+        if self._poll_id is not None:
+            self.window.after_cancel(self._poll_id)
+            self._poll_id = None
+        if self._future is not None:
+            # Отмена ожидающей задачи; начатый ограниченный поиск завершится сам.
+            self._future.cancel()
+            self._future = None
+
+    def close(self):
+        if not self._closed:
+            self.window.destroy()
 
     def run(self):
-        """Запуск главного цикла приложения"""
-        self.window.mainloop()
+        if self._owns_root:
+            self.window.mainloop()

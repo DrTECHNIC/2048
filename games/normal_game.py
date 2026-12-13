@@ -1,27 +1,13 @@
-"""
-Файл запуска обычной версии игры 2048
-Запускает классическую версию со случайным появлением двоек
-"""
+"""Самостоятельный запуск режима Normal игры 2048."""
 
-import sys
-import os
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# Добавляем путь к корневой директории проекта для импорта модулей
-sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+from core.normal import NormalGame2048
+from ui.game_ui import Game2048UI
 
-from core.normal import NormalGame2048  # noqa: E402
-from ui.game_ui import Game2048UI  # noqa: E402
 
 if __name__ == "__main__":
-    """
-    Точка входа для обычной версии игры 2048
-    Создает игровую логику и интерфейс, затем запускает приложение
-    """
-    # Создание игровой логики для обычной версии
-    game_logic = NormalGame2048()
-
-    # Создание пользовательского интерфейса
-    app = Game2048UI(game_logic, "2048 - Normal")
-
-    # Запуск главного цикла приложения
-    app.run()
+    Game2048UI(NormalGame2048(), "2048 - Normal").run()

@@ -1,27 +1,13 @@
-"""
-Файл запуска сложной версии игры 2048
-Запускает версию, где двойки появляются в неудобных для игрока местах
-"""
+"""Самостоятельный запуск режима Hard игры 2048."""
 
-import sys
-import os
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# Добавляем путь к корневой директории проекта для импорта модулей
-sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+from core.hard import HardGame2048
+from ui.game_ui import Game2048UI
 
-from core.hard import HardGame2048  # noqa: E402
-from ui.game_ui import Game2048UI  # noqa: E402
 
 if __name__ == "__main__":
-    """
-    Точка входа для сложной версии игры 2048
-    Создает игровую логику с противодействующим ИИ и запускает приложение
-    """
-    # Создание игровой логики для сложной версии
-    game_logic = HardGame2048()
-
-    # Создание пользовательского интерфейса
-    app = Game2048UI(game_logic, "2048 - Hard")
-
-    # Запуск главного цикла приложения
-    app.run()
+    Game2048UI(HardGame2048(), "2048 - Hard").run()
