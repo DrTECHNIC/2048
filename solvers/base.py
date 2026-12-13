@@ -3,7 +3,7 @@
 Содержит общую логику оценки состояния и симуляции ходов
 """
 
-from core.base import BaseGame2048
+from core.board import DIRECTIONS, BOARD_SIZE, empty_grid, flatten, to_grid, move_board
 
 
 class SolverBase2048:
@@ -15,7 +15,7 @@ class SolverBase2048:
 
     def __init__(self):
         """Инициализация базового решателя"""
-        self.grid = [[0 for _ in range(4)] for _ in range(4)]
+        self.grid = empty_grid()
         self.score = 0
         self.game_over = False
 
@@ -26,16 +26,13 @@ class SolverBase2048:
 
     def simulate_move_with_score(self, grid, direction):
         """Возвращает поле после хода и очки за объединения, не меняя grid."""
-        game = BaseGame2048()
-        game.grid = [list(row) for row in grid]
-        if direction in ("left", "right", "up", "down"):
-            getattr(game, "move_" + direction)()
-        return game.grid, game.score
+        result = move_board(flatten(grid), direction)
+        return to_grid(result.board), result.score
 
     def can_place_tile(self, i, j):
         """Проверяет координаты и наличие свободной клетки."""
         return (type(i) is int and type(j) is int and
-                0 <= i < 4 and 0 <= j < 4 and self.grid[i][j] == 0)
+                0 <= i < BOARD_SIZE and 0 <= j < BOARD_SIZE and self.grid[i][j] == 0)
 
     def evaluate_state(self, grid):
         """
@@ -96,18 +93,16 @@ class SolverBase2048:
         return monotonicity
 
     def calculate_best_move(self, grid):
-        """
-        Вычисление лучшего хода для данного состояния поля
-        Возвращает кортеж (направление, новое_состояние, оценка)
-        """
+        """Возвращает направление, состояние и оценку лучшего допустимого хода."""
         best_score = -1
         best_move = None
         best_state = None
+        board = flatten(grid)
 
-        # Проверка всех возможных ходов
-        for direction in ["up", "down", "left", "right"]:
-            new_state = self.simulate_move(grid, direction)
-            if new_state != grid:  # Ход возможен только если состояние изменилось
+        for direction in DIRECTIONS:
+            result = move_board(board, direction)
+            if result.changed:
+                new_state = to_grid(result.board)
                 score = self.evaluate_state(new_state)
                 if score > best_score:
                     best_score = score
