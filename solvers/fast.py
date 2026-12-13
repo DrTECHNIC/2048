@@ -21,6 +21,10 @@ class PracticeFastGame(SolverBase2048):
     Упрощает процесс обучения за счет автоматизации рутинных действий
     """
 
+    search_depth = 2
+    search_seconds = 0.08
+    search_nodes = 5000
+
     def __init__(self):
         """Инициализация быстрого тренажера"""
         super().__init__()

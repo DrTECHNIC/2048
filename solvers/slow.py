@@ -20,6 +20,10 @@ class PracticeSlowGame(SolverBase2048):
     Позволяет пользователю изучать стратегию шаг за шагом
     """
 
+    search_depth = 3
+    search_seconds = 0.25
+    search_nodes = 20000
+
     def __init__(self):
         """Инициализация медленного тренажера"""
         super().__init__()

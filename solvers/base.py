@@ -3,7 +3,9 @@
 Содержит общую логику оценки состояния и симуляции ходов
 """
 
-from core.board import DIRECTIONS, BOARD_SIZE, empty_grid, flatten, to_grid, move_board
+from core.board import BOARD_SIZE, empty_grid, flatten, to_grid, move_board
+from core.heuristics import evaluate_board, monotonicity
+from core.strategy import choose_move
 
 
 class SolverBase2048:
@@ -12,6 +14,10 @@ class SolverBase2048:
     Предоставляет методы для симуляции ходов и оценки игровых состояний
     Может быть унаследован для создания различных стратегий решения
     """
+
+    search_depth = 1
+    search_seconds = 0.08
+    search_nodes = 5000
 
     def __init__(self):
         """Инициализация базового решателя"""
@@ -35,78 +41,19 @@ class SolverBase2048:
                 0 <= i < BOARD_SIZE and 0 <= j < BOARD_SIZE and self.grid[i][j] == 0)
 
     def evaluate_state(self, grid):
-        """
-        Оценка состояния игрового поля с использованием эвристик
-        Возвращает числовую оценку - чем выше, тем лучше состояние для игрока
-        """
-        score = 0
-        empty_cells = 0
-        max_tile = 0
-
-        # Предпочтение пустым клеткам (больше возможностей для маневра)
-        for i in range(4):
-            for j in range(4):
-                if grid[i][j] == 0:
-                    empty_cells += 1
-                else:
-                    if grid[i][j] > max_tile:
-                        max_tile = grid[i][j]
-
-                    # Предпочтение большим числам в углах (стратегия угла)
-                    if (i == 0 or i == 3) and (j == 0 or j == 3):
-                        score += grid[i][j] * 10
-                    else:
-                        score += grid[i][j]
-
-        # Монотонность - предпочтение упорядоченным строкам/столбцам
-        monotonicity = self.calculate_monotonicity(grid)
-
-        score += empty_cells * 100
-        score += max_tile * 20
-        score += monotonicity * 5
-
-        return score
+        """Оценивает поле: большее значение предпочтительнее для игрока."""
+        return evaluate_board(flatten(grid))
 
     def calculate_monotonicity(self, grid):
-        """
-        Вычисление монотонности строк и столбцов
-        Возвращает оценку монотонности - чем выше, тем более упорядочено поле
-        """
-        monotonicity = 0
-
-        # Проверка строк на монотонность (слева направо и справа налево)
-        for i in range(4):
-            for j in range(3):
-                if grid[i][j] >= grid[i][j + 1]:
-                    monotonicity += 1
-                if grid[i][3 - j] >= grid[i][2 - j]:
-                    monotonicity += 1
-
-        # Проверка столбцов на монотонность (сверху вниз и снизу вверх)
-        for j in range(4):
-            for i in range(3):
-                if grid[i][j] >= grid[i + 1][j]:
-                    monotonicity += 1
-                if grid[3 - i][j] >= grid[2 - i][j]:
-                    monotonicity += 1
-
-        return monotonicity
+        """Возвращает оценку упорядоченности строк и столбцов."""
+        return monotonicity(flatten(grid))
 
     def calculate_best_move(self, grid):
-        """Возвращает направление, состояние и оценку лучшего допустимого хода."""
-        best_score = -1
-        best_move = None
-        best_state = None
+        """Возвращает направление, поле после хода и поисковую оценку."""
         board = flatten(grid)
-
-        for direction in DIRECTIONS:
-            result = move_board(board, direction)
-            if result.changed:
-                new_state = to_grid(result.board)
-                score = self.evaluate_state(new_state)
-                if score > best_score:
-                    best_score = score
-                    best_move = direction
-                    best_state = new_state
-
-        return best_move, best_state, best_score
+        choice = choose_move(board, depth=self.search_depth,
+                             seconds=self.search_seconds, max_nodes=self.search_nodes,
+                             evaluate=lambda state: self.evaluate_state(to_grid(state)))
+        if choice.choice is None:
+            return None, None, -1
+        return choice.choice, to_grid(move_board(board, choice.choice).board), choice.value
