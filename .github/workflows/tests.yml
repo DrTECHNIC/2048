@@ -39,8 +39,13 @@ jobs:
       - name: Install virtual display
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth
+          if command -v Xvfb >/dev/null && command -v xvfb-run >/dev/null && command -v xauth >/dev/null; then
+            exit 0
+          fi
+          # These packages are available from the Ubuntu repositories.
+          apt_options=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y xvfb xauth
       - name: Run all tests (Linux)
         if: runner.os == 'Linux'
         run: |
