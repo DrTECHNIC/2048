@@ -43,7 +43,7 @@ class PracticeSlowGame(SolverBase2048):
         Размещение двойки на поле в указанной позиции
         Возвращает True, если размещение прошло успешно
         """
-        if self.grid[i][j] != 0:
+        if not self.can_place_tile(i, j):
             return False
 
         # Определяем максимальное количество ячеек для текущего хода
@@ -78,31 +78,28 @@ class PracticeSlowGame(SolverBase2048):
         # Сброс расчета хода
         self.best_move_state = None
         self.best_move_direction = ""
+        self.game_over = False
 
     def calculate_best_move_internal(self):
-        """Внутренний расчет лучшего хода для текущего состояния поля"""
+        """Вычисляет предпросмотр, не меняя поле и счёт."""
         best_move, best_state, _ = self.calculate_best_move(self.grid)
-
-        if best_move:
-            self.best_move_direction = best_move
-            self.best_move_state = best_state
-        else:
-            self.best_move_direction = "Нет возможных ходов"
-            self.best_move_state = None
+        self.game_over = best_move is None
+        self.best_move_direction = best_move or "Нет возможных ходов"
+        self.best_move_state = best_state
 
     def apply_best_move(self):
-        """
-        Применение лучшего хода к текущему состоянию
-        Возвращает True, если ход был успешно применен
-        """
-        if self.best_move_state is not None:
-            self.grid = self.best_move_state
-            self.placed_tiles.clear()
-            self.is_first_move = False
-            self.best_move_state = None
-            self.best_move_direction = ""
-            return True
-        return False
+        """Применяет подтверждённый ход и начисляет очки ровно один раз."""
+        if self.best_move_state is None:
+            return False
+
+        self.grid, gained = self.simulate_move_with_score(self.grid, self.best_move_direction)
+        self.score += gained
+        self.placed_tiles.clear()
+        self.is_first_move = False
+        self.best_move_state = None
+        self.best_move_direction = ""
+        self.game_over = False
+        return True
 
 
 class PracticeSlowUI:
@@ -217,6 +214,11 @@ class PracticeSlowUI:
         )
         self.apply_btn.pack(pady=5)
 
+        self.score_label = tk.Label(main_frame, text="Счёт: 0", font=("Arial", 12))
+        self.score_label.pack()
+        tk.Button(main_frame, text="Новая игра", command=self.reset_game,
+                  font=("Arial", 12)).pack(pady=5)
+
         # Привязка кликов к клеткам левого поля
         for i in range(4):
             for j in range(4):
@@ -227,30 +229,24 @@ class PracticeSlowUI:
         self.update_display()
 
     def place_tile(self, i, j):
-        """Обработка клика по клетке для размещения двойки"""
+        """Обрабатывает размещение двойки."""
         if self.game_logic.place_tile(i, j):
-            self.undo_btn.config(state=tk.NORMAL)
             self.update_display()
 
-            if self.game_logic.best_move_state is not None:
-                self.apply_btn.config(state=tk.NORMAL)
-
     def undo_placement(self):
-        """Обработка отмены размещения двойки"""
+        """Отменяет последнее размещение двойки."""
         self.game_logic.undo_placement()
-
-        if not self.game_logic.placed_tiles:
-            self.undo_btn.config(state=tk.DISABLED)
-            self.apply_btn.config(state=tk.DISABLED)
-
         self.update_display()
 
     def apply_best_move(self):
-        """Применение лучшего хода и обновление состояния"""
+        """Применяет подтверждённый ход."""
         if self.game_logic.apply_best_move():
-            self.undo_btn.config(state=tk.DISABLED)
-            self.apply_btn.config(state=tk.DISABLED)
             self.update_display()
+
+    def reset_game(self):
+        """Начинает новую тренировку."""
+        self.game_logic.start_game()
+        self.update_display()
 
     def update_display(self):
         """Обновление отображения обоих игровых полей"""
@@ -270,6 +266,10 @@ class PracticeSlowUI:
             4096: ("#3C3A32", "#3C3A32", "#F9F6F2"),
             8192: ("#3C3A32", "#3C3A32", "#F9F6F2"),
         }
+
+        self.undo_btn.config(state=tk.NORMAL if self.game_logic.placed_tiles else tk.DISABLED)
+        self.apply_btn.config(state=tk.NORMAL if self.game_logic.best_move_state is not None else tk.DISABLED)
+        self.score_label.config(text=f"Счёт: {self.game_logic.score}")
 
         # Обновление левого поля (текущее состояние)
         for i in range(4):
@@ -295,7 +295,11 @@ class PracticeSlowUI:
         self.direction_label.config(
             text=direction_text.get(
                 self.game_logic.best_move_direction,
-                self.game_logic.best_move_direction,
+                self.game_logic.best_move_direction or (
+                    "Разместите ещё одну двойку" if self.game_logic.is_first_move and self.game_logic.placed_tiles
+                    else "Разместите две двойки на поле" if self.game_logic.is_first_move
+                    else "Разместите двойку"
+                ),
             )
         )
 

@@ -4,6 +4,7 @@
 """
 
 import tkinter as tk
+from tkinter import messagebox
 from .base_ui import Base2048UI
 
 
@@ -21,7 +22,9 @@ class Game2048UI(Base2048UI):
         """
         super().__init__(title)
         self.game_logic = game_logic
+        self._won = False
         self.setup_ui()
+        self.start_game()
 
         # Привязка обработчиков клавиш
         self.window.bind("<Key>", self.key_handler)
@@ -53,24 +56,24 @@ class Game2048UI(Base2048UI):
 
     def start_game(self):
         """Начало новой игры - сброс состояния и обновление отображения"""
+        self._won = False
         self.game_logic.start_game()
         self.update_display()
 
     def move(self, direction):
-        """
-        Обработка хода в указанном направлении
-        direction - одно из: 'up', 'down', 'left', 'right'
-        """
+        """Выполняет ход и сообщает о достижении цели или окончании игры."""
         if self.game_logic.game_over:
             return
 
         moved = self.game_logic.make_move(direction)
         if moved:
             self.update_display()
-
-            if self.game_logic.is_game_over():
-                self.game_logic.game_over = True
-                self.show_game_over(self.game_logic.score)
+            if not self._won and any(value >= 2048 for row in self.game_logic.grid for value in row):
+                self._won = True
+                messagebox.showinfo("Победа", "Вы собрали плитку 2048! Можно продолжить игру.",
+                                    parent=self.window)
+        if self.game_logic.game_over:
+            self.show_game_over(self.game_logic.score)
 
     def key_handler(self, event):
         """

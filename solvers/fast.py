@@ -42,7 +42,7 @@ class PracticeFastGame(SolverBase2048):
         Размещение двойки на поле и автоматическое применение лучшего хода
         Возвращает True, если размещение прошло успешно
         """
-        if self.grid[i][j] != 0:
+        if self.game_over or not self.can_place_tile(i, j):
             return False
 
         self.grid[i][j] = 2
@@ -60,14 +60,17 @@ class PracticeFastGame(SolverBase2048):
         return True
 
     def calculate_and_apply_best_move(self):
-        """Вычисление и применение лучшего хода для текущего состояния"""
-        best_move, best_state, _ = self.calculate_best_move(self.grid)
-
-        if best_move:
-            self.grid = best_state
-            self.best_move_direction = best_move
-        else:
+        """Вычисляет и применяет ход, начисляя очки за объединения."""
+        best_move, _, _ = self.calculate_best_move(self.grid)
+        if best_move is None:
+            self.game_over = True
             self.best_move_direction = "Нет возможных ходов"
+            return
+
+        self.grid, gained = self.simulate_move_with_score(self.grid, best_move)
+        self.score += gained
+        self.best_move_direction = best_move
+        self.game_over = False
 
 
 class PracticeFastUI:
@@ -121,6 +124,9 @@ class PracticeFastUI:
                 row.append(label)
             self.cells.append(row)
 
+        self.score_label = tk.Label(main_frame, text="Счёт: 0", font=("Arial", 12))
+        self.score_label.pack()
+
         # Метка с направлением хода
         self.direction_label = tk.Label(
             main_frame,
@@ -146,23 +152,9 @@ class PracticeFastUI:
         self.update_display()
 
     def place_tile(self, i, j):
-        """Обработка клика по клетке для размещения двойки"""
+        """Обрабатывает размещение плитки и обновляет подсказку."""
         if self.game_logic.place_tile(i, j):
             self.update_display()
-
-            # Обновление направления хода
-            direction_text = {
-                "up": "Ход: ВВЕРХ",
-                "down": "Ход: ВНИЗ",
-                "left": "Ход: ВЛЕВО",
-                "right": "Ход: ВПРАВО",
-            }
-
-            text = direction_text.get(
-                self.game_logic.best_move_direction,
-                self.game_logic.best_move_direction,
-            )
-            self.direction_label.config(text=text)
 
     def reset_game(self):
         """Сброс игры к начальному состоянию"""
@@ -188,6 +180,20 @@ class PracticeFastUI:
             4096: ("#3C3A32", "#3C3A32", "#F9F6F2"),
             8192: ("#3C3A32", "#3C3A32", "#F9F6F2"),
         }
+
+        direction_text = {
+            "up": "Ход: ВВЕРХ", "down": "Ход: ВНИЗ",
+            "left": "Ход: ВЛЕВО", "right": "Ход: ВПРАВО",
+        }
+        if self.game_logic.game_over:
+            text = "Нет возможных ходов"
+        elif self.game_logic.is_first_move:
+            text = ("Разместите ещё одну двойку" if self.game_logic.placed_tiles
+                    else "Разместите две двойки на поле")
+        else:
+            text = direction_text.get(self.game_logic.best_move_direction, "Разместите двойку")
+        self.direction_label.config(text=text)
+        self.score_label.config(text=f"Счёт: {self.game_logic.score}")
 
         # Обновление игрового поля
         for i in range(4):

@@ -45,26 +45,25 @@ class BaseGame2048:
             self.grid[i][j] = 2
 
     def make_move(self, direction):
-        """
-        Выполнение хода в указанном направлении
-        Возвращает True, если ход был выполнен (поле изменилось)
-        """
-        old_grid = [row[:] for row in self.grid]
+        """Выполняет допустимый ход, добавляет плитку и обновляет состояние игры."""
+        if self.game_over or direction not in ("left", "right", "up", "down"):
+            return False
 
+        old_grid = [row[:] for row in self.grid]
         if direction == "left":
             self.move_left()
         elif direction == "right":
             self.move_right()
         elif direction == "up":
             self.move_up()
-        elif direction == "down":
+        else:
             self.move_down()
 
-        # Проверяем, изменилось ли поле
-        if self.grid != old_grid:
+        moved = self.grid != old_grid
+        if moved:
             self.add_random_tile()
-            return True
-        return False
+        self.game_over = self.is_game_over()
+        return moved
 
     def move_left(self):
         """Перемещение всех клеток влево с объединением одинаковых"""
